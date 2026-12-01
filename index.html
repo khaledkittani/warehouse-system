@@ -5248,7 +5248,10 @@ function taglogHandleSave(){
     if(tagInp){ tagInp.focus({preventScroll:true}); tagInp.select(); }
     return;
   }
-  // اعتُمد السجل في الذاكرة بشكل مستقل: صفِّر الخانة فوراً وجهّزها للتاج التالي
+  // احتفظ بقيمة From Site داخل السجل، ثم أعد الحقل فوراً إلى المصدر الافتراضي للتاج التالي.
+  TAGLOG_FROM_SITE = TAGLOG_SOURCE_DEFAULT;
+  if(fromSiteInp) fromSiteInp.value = TAGLOG_SOURCE_DEFAULT;
+  // صفِّر خانة التاج وجهّزها للتاج التالي.
   if(tagInp){ tagInp.value = ''; tagInp.focus({preventScroll:true}); }
   TAGQ.pending.push(res.row.id);
   TAGQ.lastTag = res.row.tag;
