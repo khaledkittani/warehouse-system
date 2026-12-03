@@ -4633,7 +4633,6 @@ function taglogRenderRowsHtml(rows, emptyMsg){
   return rows.map(r=>`<tr>
     <td>${esc(r.tag)}</td>
     <td>${esc(r.materialName)}</td>
-    <td>${esc(r.type==='Dismantled'?'Dismantled':'Installed')}</td>
     <td>${esc(r.siteName)}</td>
     <td>${esc(r.source || TAGLOG_SOURCE_DEFAULT)}</td>
     <td>${esc(r.installDate)}</td>
@@ -4641,7 +4640,7 @@ function taglogRenderRowsHtml(rows, emptyMsg){
       <button type="button" class="secondary" data-tledit="${esc(r.id)}" style="padding:3px 10px;font-size:11px;">✏️ تعديل</button>
       <button type="button" class="danger" data-tldel="${esc(r.id)}" style="padding:3px 10px;font-size:11px;margin-inline-start:4px;">🗑 حذف</button>
     </td>
-  </tr>`).join('') || `<tr><td colspan="7" class="empty">${emptyMsg || 'لا توجد تاجات مسجَّلة بعد'}</td></tr>`;
+  </tr>`).join('') || `<tr><td colspan="6" class="empty">${emptyMsg || 'لا توجد تاجات مسجَّلة بعد'}</td></tr>`;
 }
 /* فلترة (بحث حي في كل الأعمدة) وفرز (بالضغط على عنوان أي عمود) لجدول كل التاجات المسجَّلة —
    الترتيب الافتراضي (بدون فرز مُختار) هو نفس ترتيب السابق: الأحدث إدخالاً أولاً. */
@@ -4799,7 +4798,6 @@ function renderTagLogRecordsPanel(onlyResults){
       <thead><tr>
         <th data-sort="tag" style="cursor:pointer;user-select:none;">التاج${sortArrow('tag')}</th>
         <th data-sort="material" style="cursor:pointer;user-select:none;">اسم القطعة${sortArrow('material')}</th>
-        <th data-sort="type" style="cursor:pointer;user-select:none;">النوع${sortArrow('type')}</th>
         <th data-sort="site" style="cursor:pointer;user-select:none;">اسم الموقع${sortArrow('site')}</th>
         <th>From Site</th>
         <th data-sort="date" style="cursor:pointer;user-select:none;">تاريخ التركيب${sortArrow('date')}</th>
