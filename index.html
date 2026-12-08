@@ -4618,8 +4618,9 @@ async function taglogUpdateRow(id, updates){
   row.siteName = siteVal;
   row.source = trim(updates.source) || TAGLOG_SOURCE_DEFAULT;
   if(dateVal) row.installDate = dateVal;
-  await taglogSaveSerial();
-  return {ok:true, row};
+  // لا ننتظر اتصال Supabase قبل إغلاق نافذة التعديل؛ تظهر النتيجة فوراً ويستمر الحفظ بالخلفية.
+  const savePromise = taglogSaveSerial();
+  return {ok:true, row, savePromise};
 }
 async function taglogDeleteRow(id){
   const idx = STATE.tagLog.findIndex(r=>r.id===id);
@@ -4751,7 +4752,10 @@ function taglogOpenEditModal(id, onChanged){
       <div id="tlEditMsg"></div>
       <div class="btnrow"><button class="primary" id="btnTlEditSave">💾 حفظ التعديلات</button></div>
     `;
-    document.getElementById('btnTlEditSave').addEventListener('click', async ()=>{
+    const saveEdit = async ()=>{
+      const saveBtn = document.getElementById('btnTlEditSave');
+      if(!saveBtn || saveBtn.dataset.saving==='1') return;
+      saveBtn.dataset.saving='1';
       const updates = {
         tag: document.getElementById('tlEditTag').value,
         materialName: document.getElementById('tlEditMaterial').value,
@@ -4762,12 +4766,31 @@ function taglogOpenEditModal(id, onChanged){
       };
       const res = await taglogUpdateRow(id, updates);
       if(!res.ok){
+        saveBtn.dataset.saving='0';
         const msgEl = document.getElementById('tlEditMsg');
         if(msgEl) msgEl.innerHTML = `<div class="msg bad">${esc(res.msg)}</div>`;
         return;
       }
       closeModal();
-      onChanged();
+      onChanged(); // تحديث الجدول فوراً دون انتظار الشبكة
+      res.savePromise.then(saveRes=>{
+        if(!saveRes || !saveRes.ok || !saveRes.remote){
+          taglogSetFlash('تم تطبيق التعديل محلياً، لكن لم يتأكد حفظه على قاعدة البيانات. افحص الاتصال وأعد المزامنة.', 'warn');
+        }
+      }).catch(err=>{
+        console.error('فشل حفظ تعديل التاج:', err);
+        taglogSetFlash('تعذّر تأكيد حفظ التعديل على قاعدة البيانات. افحص الاتصال وأعد المزامنة.', 'warn');
+      });
+    };
+    document.getElementById('btnTlEditSave').addEventListener('click', saveEdit);
+    // Enter داخل أي حقل نصي/تاريخ ينفّذ الحفظ نفسه، دون الحاجة للضغط على الزر.
+    bodyEl.querySelectorAll('#tlEditTag,#tlEditMaterial,#tlEditSite,#tlEditSource,#tlEditDate').forEach(inp=>{
+      inp.addEventListener('keydown', e=>{
+        if(e.key==='Enter'){
+          e.preventDefault();
+          saveEdit();
+        }
+      });
     });
   });
 }
