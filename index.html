@@ -5798,24 +5798,21 @@ function renderTagCaptureTab(el){
     debouncedSiteChecks();
   });
   siteInp.addEventListener('focus', ()=>{ taglogRenderSiteDropdown(); });
-  // Enter من اسم الموقع: انتقل مباشرةً لقراءة التاج إذا كانت المادة محددة،
-  // وإلا انتقل إلى البحث عن المادة حتى لا يتم تجاوز خطوة اختيارها.
-  siteInp.addEventListener('keydown', (e)=>{
+  // Enter من أي خانة إدخال في لوحة رصد التاجات ينقل مباشرةً إلى قراءة التاج،
+  // بشرط أن يكون الموقع والمادة محددين. لا نغيّر سلوك خانة البحث عن المادة
+  // لأنها تحتاج أولاً إلى اختيار النتيجة، ولا خانة قراءة التاج نفسها.
+  const tlConsole = document.querySelector('.tl-console');
+  if(tlConsole) tlConsole.addEventListener('keydown', (e)=>{
     if(e.key!=='Enter') return;
-    e.preventDefault();
+    const target = e.target;
+    if(!target || target.id==='tlMaterialSearch' || target.id==='tlTagInput') return;
+    if(!target.matches('input, select, textarea')) return;
+    if(!TAGLOG_SELECTED_MATERIAL || !trim(document.getElementById('tlSite')?.value)) return;
     const tagInp = document.getElementById('tlTagInput');
-    const materialInp = document.getElementById('tlMaterialSearch');
-    if(TAGLOG_SELECTED_MATERIAL && tagInp) tagInp.focus({preventScroll:true});
-    else if(materialInp) materialInp.focus({preventScroll:true});
-  });
-  const fromSiteInp = document.getElementById('tlFromSite');
-  if(fromSiteInp) fromSiteInp.addEventListener('keydown', (e)=>{
-    if(e.key!=='Enter') return;
-    e.preventDefault();
-    const tagInp = document.getElementById('tlTagInput');
-    const materialInp = document.getElementById('tlMaterialSearch');
-    if(TAGLOG_SELECTED_MATERIAL && tagInp) tagInp.focus({preventScroll:true});
-    else if(materialInp) materialInp.focus({preventScroll:true});
+    if(tagInp){
+      e.preventDefault();
+      tagInp.focus({preventScroll:true});
+    }
   });
   siteInp.addEventListener('blur', ()=>{ setTimeout(()=>{ const dd=document.getElementById('tlSiteDropdown'); if(dd) dd.innerHTML=''; }, 150); });
   taglogRenderSiteWarning();
