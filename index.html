@@ -5798,6 +5798,25 @@ function renderTagCaptureTab(el){
     debouncedSiteChecks();
   });
   siteInp.addEventListener('focus', ()=>{ taglogRenderSiteDropdown(); });
+  // Enter من اسم الموقع: انتقل مباشرةً لقراءة التاج إذا كانت المادة محددة،
+  // وإلا انتقل إلى البحث عن المادة حتى لا يتم تجاوز خطوة اختيارها.
+  siteInp.addEventListener('keydown', (e)=>{
+    if(e.key!=='Enter') return;
+    e.preventDefault();
+    const tagInp = document.getElementById('tlTagInput');
+    const materialInp = document.getElementById('tlMaterialSearch');
+    if(TAGLOG_SELECTED_MATERIAL && tagInp) tagInp.focus({preventScroll:true});
+    else if(materialInp) materialInp.focus({preventScroll:true});
+  });
+  const fromSiteInp = document.getElementById('tlFromSite');
+  if(fromSiteInp) fromSiteInp.addEventListener('keydown', (e)=>{
+    if(e.key!=='Enter') return;
+    e.preventDefault();
+    const tagInp = document.getElementById('tlTagInput');
+    const materialInp = document.getElementById('tlMaterialSearch');
+    if(TAGLOG_SELECTED_MATERIAL && tagInp) tagInp.focus({preventScroll:true});
+    else if(materialInp) materialInp.focus({preventScroll:true});
+  });
   siteInp.addEventListener('blur', ()=>{ setTimeout(()=>{ const dd=document.getElementById('tlSiteDropdown'); if(dd) dd.innerHTML=''; }, 150); });
   taglogRenderSiteWarning();
 
@@ -5820,8 +5839,14 @@ function renderTagCaptureTab(el){
     else if(e.key==='ArrowUp'){ e.preventDefault(); TAGLOG_HL_INDEX = Math.max(TAGLOG_HL_INDEX-1, 0); taglogRenderDropdown(); }
     else if(e.key==='Enter'){
       e.preventDefault();
+      const q = trim(searchInp.value);
       const pick = TAGLOG_SEARCH_RESULTS[TAGLOG_HL_INDEX>=0?TAGLOG_HL_INDEX:0];
       if(pick) taglogSelectMaterial(pick.description);
+      else if(q){
+        const exact = taglogAllMaterialNames().find(n=>n.toLowerCase()===q.toLowerCase());
+        if(exact) taglogSelectMaterial(exact);
+      }
+      // بعد اختيار المادة تنقل taglogSelectMaterial التركيز تلقائياً إلى خانة قراءة التاج.
     } else if(e.key==='Escape'){
       const dd = document.getElementById('tlMaterialDropdown'); if(dd) dd.innerHTML=''; TAGLOG_SEARCH_RESULTS=[];
     }
