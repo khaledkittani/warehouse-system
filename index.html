@@ -4993,7 +4993,25 @@ function taglogRenderSiteWarning(){
   const found = taglogFindApprovedSite(site);
   el.innerHTML = found
     ? `<div class="tl-site-ok">✓ موقع معتمد: ${esc(found.name)}</div><div class="tl-site-address">📍 ${found.address?esc(found.address):'لا يوجد عنوان مسجَّل لهذا الموقع في القائمة'}</div>`
-    : `<div class="tl-site-warn">⚠️ اسم الموقع غير معتمد — اختره من الاقتراحات أو صحّح الاسم</div>`;
+    : `<div class="tl-site-warn">⚠️ الموقع غير موجود في القائمة المرفوعة</div><button type="button" class="secondary" id="btnTlAddCurrentSite" style="margin-top:6px;padding:6px 12px;font-size:12px;">＋ إضافة الموقع للقائمة</button>`;
+  const addBtn = document.getElementById('btnTlAddCurrentSite');
+  if(addBtn) addBtn.addEventListener('click', taglogAddCurrentSiteToApproved);
+}
+async function taglogAddCurrentSiteToApproved(){
+  const site = trim(TAGLOG_SITE);
+  if(!site){ alert('اكتب اسم الموقع أولاً.'); return; }
+  const list = taglogApprovedSitesList();
+  if(list.some(x=>x.normalized===taglogNormSite(site))){
+    alert('هذا الموقع موجود بالفعل في القائمة.');
+    return;
+  }
+  if(!STATE.tagApprovedSites || !Array.isArray(STATE.tagApprovedSites.list)){
+    STATE.tagApprovedSites = {list:[], fileName:null, uploadedAt:null};
+  }
+  STATE.tagApprovedSites.list.push({name:site, address:''});
+  TAGLOG_SITE_CACHE = null;
+  await saveState(['tagApprovedSites']);
+  taglogRenderSiteWarning();
 }
 function openTagSitesModal(){
   openModal('📍 قائمة المواقع المعتمدة — رصد التاجات', (bodyEl)=>renderTagSitesModalBody(bodyEl), {maxWidth:'700px'});
