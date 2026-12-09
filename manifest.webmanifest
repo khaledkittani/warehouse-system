@@ -1,0 +1,26 @@
+{
+  "id": "/warehouse-system/",
+  "name": "نظام إدارة وترصيد مواد المستودع",
+  "short_name": "مستودع جوال",
+  "description": "نظام إدارة وترصيد مواد المستودع",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/warehouse-system/",
+  "scope": "/warehouse-system/",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#f4f6f7",
+  "theme_color": "#182226",
+  "icons": [
+    {
+      "src": "/warehouse-system/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
