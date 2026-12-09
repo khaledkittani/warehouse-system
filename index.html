@@ -8,6 +8,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="مستودع جوال">
 <meta name="theme-color" content="#182226">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
 <title>نظام إدارة وترصيد مواد المستودع — Phase 2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
@@ -12436,6 +12438,16 @@ function dcExp(){
   (STATE.dcCables.mappings['16']||[]).forEach(x=>s3.push(['DC 16',x]));
   sh.push({name:'أكواد مرتبطة',ws:aoaSheet(s3,[12,18])});
   downloadWorkbook(sh,`كوابل_DC_${todayStr()}.xlsx`);
+}
+</script>
+<script>
+/* Register the installable app shell. No caching is used to protect live warehouse data. */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("./service-worker.js").catch(function (error) {
+      console.warn("تعذر تسجيل تطبيق المستودع:", error);
+    });
+  });
 }
 </script>
 </body>
