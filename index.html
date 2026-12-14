@@ -6650,8 +6650,8 @@ function sidrIndexXml(entries,map,st){
     const r=i+2,hasShort=(e.rows||[]).some(x=>sidrStatusFor(Number(x.requested)||0,Number(x.received)||0).status==='ناقص');
     const color=(map.get(e.sheetName)||{}).color||'FF92D050',style=st.status[color]||st.header;
     rows.push('<row r="'+r+'">'+sidrCellS('A'+r,e.site,st.site)+sidrCellS('B'+r,hasShort?'ناقص':'كامل',style)+'</row>');
-    const target=String(e.sheetName||'').replace(/'/g,"''");
-    links.push('<hyperlink ref="A'+r+'" location="&apos;'+sidrXmlEsc(target)+'&apos;!A1" display="'+sidrXmlEsc(e.site)+'"/>');
+    const target="'"+String(e.sheetName||'').replace(/'/g,"''")+"'!A1";
+    links.push('<hyperlink ref="A'+r+'" location="'+sidrXmlEsc(target)+'" tooltip="'+sidrXmlEsc('الانتقال إلى ورقة '+e.site)+'" display="'+sidrXmlEsc(e.site)+'"/>');
   });
   const end=Math.max(1,entries.length+1);
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><tabColor rgb="FF2F75B5"/></sheetPr><dimension ref="A1:B'+end+'"/><sheetViews><sheetView showGridLines="1" tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="24" customWidth="1"/><col min="2" max="2" width="18" customWidth="1"/></cols><sheetData>'+rows.join('')+'</sheetData><autoFilter ref="A1:B'+end+'"/><hyperlinks>'+links.join('')+'</hyperlinks><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
