@@ -1935,6 +1935,7 @@ function sidrRebuildWithManualCols(entry, manualCols){
   else { entry.needsReview = true; }
 }
 let SIDR_BATCH = []; // [{fileName, sheetName, site, rows, detection, needsReview, error, manuallyReviewed, skip, action, actionNote, signature}]
+let SIDR_UPLOAD_FILES = [];
 function sidrAnnotateBatchActions(){
   SIDR_BATCH.forEach(entry=>{
     if(entry.error){ entry.action='error'; entry.actionNote=null; return; }
@@ -6582,6 +6583,132 @@ function renderSidReviewSubview(el){
   });
 }
 
+
+/* Add report sheets to the original XLSX package without rewriting site worksheets. */
+function sidrXmlEsc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function sidrXmlUnesc(v){return String(v||'').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');}
+function sidrXmlAttr(tag,name){const m=tag.match(new RegExp('(?:^|\\s)'+name+'="([^"]*)"'));return m?sidrXmlUnesc(m[1]):'';}
+function sidrXmlAppend(xml,tag,items){
+  if(!items.length)return xml;
+  const re=new RegExp('<'+tag+'\\b([^>]*)>([\\s\\S]*?)</'+tag+'>');
+  const m=xml.match(re);if(!m)throw new Error('تعذّر تحديث تنسيقات '+tag+' داخل الملف.');
+  const cm=m[1].match(/\bcount="(\d+)"/),n=cm?Number(cm[1]):0;
+  const attrs=cm?m[1].replace(/\bcount="\d+"/,'count="'+(n+items.length)+'"'):m[1]+' count="'+items.length+'"';
+  return xml.replace(m[0],'<'+tag+attrs+'>'+m[2]+items.join('')+'</'+tag+'>');
+}
+function sidrNormalizeColor(v){let c=String(v||'').replace(/^#/,'').toUpperCase();if(c.length===6)c='FF'+c;return /^[0-9A-F]{8}$/.test(c)?c:'FF92D050';}
+function sidrMakeOutputStyles(z,colors){
+  let x=fflate.strFromU8(z['xl/styles.xml']);
+  const count=t=>{const m=x.match(new RegExp('<'+t+'\\b([^>]*)>'));if(!m)throw new Error('تنسيق '+t+' غير موجود.');const n=m[1].match(/\bcount="(\d+)"/);return n?Number(n[1]):0;};
+  const fb=count('fonts'),flb=count('fills'),bb=count('borders'),sb=count('cellXfs');
+  x=sidrXmlAppend(x,'fonts',[
+    '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/><family val="2"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF0563C1"/><name val="Arial"/><family val="2"/></font>',
+    '<font><sz val="11"/><name val="Arial"/><family val="2"/></font>',
+    '<font><sz val="12"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>',
+    '<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>'
+  ]);
+  x=sidrXmlAppend(x,'fills',[
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF2F75B5"/><bgColor indexed="64"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor theme="3" tint="0.79998168889431442"/><bgColor indexed="64"/></patternFill></fill>',
+    ...colors.map(v=>'<fill><patternFill patternType="solid"><fgColor rgb="'+v+'"/><bgColor indexed="64"/></patternFill></fill>')
+  ]);
+  x=sidrXmlAppend(x,'borders',[
+    '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>',
+    '<border><left style="thin"><color indexed="64"/></left><right style="thin"><color indexed="64"/></right><top style="thin"><color indexed="64"/></top><bottom style="thin"><color indexed="64"/></bottom><diagonal/></border>'
+  ]);
+  x=sidrXmlAppend(x,'cellXfs',[
+    '<xf numFmtId="0" fontId="'+fb+'" fillId="'+flb+'" borderId="'+bb+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>',
+    '<xf numFmtId="0" fontId="'+(fb+1)+'" fillId="0" borderId="'+bb+'" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>',
+    '<xf numFmtId="0" fontId="'+(fb+3)+'" fillId="0" borderId="'+(bb+1)+'" xfId="0" applyFont="1" applyBorder="1"/>',
+    '<xf numFmtId="0" fontId="'+(fb+4)+'" fillId="'+(flb+1)+'" borderId="'+(bb+1)+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>',
+    ...colors.map((v,i)=>'<xf numFmtId="0" fontId="'+(fb+2)+'" fillId="'+(flb+2+i)+'" borderId="'+bb+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>')
+  ]);
+  z['xl/styles.xml']=fflate.strToU8(x);
+  const status={};colors.forEach((v,i)=>status[v]=sb+4+i);
+  return {header:sb,site:sb+1,body:sb+2,missingHeader:sb+3,status};
+}
+function sidrZipPath(p){const a=(String(p||'').startsWith('/')?String(p).slice(1):'xl/'+p).replace(/\\/g,'/').split('/'),o=[];a.forEach(v=>{if(!v||v==='.')return;if(v==='..')o.pop();else o.push(v);});return o.join('/');}
+function sidrGetSheetMap(z){
+  const wb=fflate.strFromU8(z['xl/workbook.xml']),rels=fflate.strFromU8(z['xl/_rels/workbook.xml.rels']),rm={};
+  (rels.match(/<Relationship\b[^>]*\/>/g)||[]).forEach(t=>{const id=sidrXmlAttr(t,'Id'),target=sidrXmlAttr(t,'Target');if(id&&target)rm[id]=sidrZipPath(target);});
+  const map=new Map();
+  (wb.match(/<sheet\b[^>]*\/>/g)||[]).forEach(t=>{
+    const name=sidrXmlAttr(t,'name'),id=sidrXmlAttr(t,'r:id'),p=rm[id],sx=p&&z[p];
+    const xml=sx?fflate.strFromU8(sx):'';
+    const tc=xml.match(/<tabColor\b[^>]*\/?>/);
+    if(name&&p)map.set(name,{path:p,color:tc?sidrNormalizeColor(sidrXmlAttr(tc[0],'rgb')):'FF92D050'});
+  });
+  return {wb,rels,map};
+}
+function sidrCellS(ref,v,style){return '<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+sidrXmlEsc(v)+'</t></is></c>';}
+function sidrCellN(ref,v,style){const n=Number(v);return '<c r="'+ref+'" s="'+style+'"><v>'+(isFinite(n)?n:0)+'</v></c>';}
+function sidrCol(n){let s='';n++;while(n){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26);}return s;}
+function sidrIndexXml(entries,map,st){
+  const rows=['<row r="1" ht="25.5" customHeight="1">'+sidrCellS('A1','اسم الموقع',st.header)+sidrCellS('B1','الحالة',st.header)+'</row>'],links=[];
+  entries.forEach((e,i)=>{
+    const r=i+2,hasShort=(e.rows||[]).some(x=>sidrStatusFor(Number(x.requested)||0,Number(x.received)||0).status==='ناقص');
+    const color=(map.get(e.sheetName)||{}).color||'FF92D050',style=st.status[color]||st.header;
+    rows.push('<row r="'+r+'">'+sidrCellS('A'+r,e.site,st.site)+sidrCellS('B'+r,hasShort?'ناقص':'كامل',style)+'</row>');
+    const target="'"+String(e.sheetName||'').replace(/'/g,"''")+"'!A1";
+    links.push('<hyperlink ref="A'+r+'" location="'+sidrXmlEsc(target)+'" tooltip="'+sidrXmlEsc('الانتقال إلى ورقة '+e.site)+'" display="'+sidrXmlEsc(e.site)+'"/>');
+  });
+  const end=Math.max(1,entries.length+1);
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><tabColor rgb="FF2F75B5"/></sheetPr><dimension ref="A1:B'+end+'"/><sheetViews><sheetView showGridLines="1" tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="24" customWidth="1"/><col min="2" max="2" width="18" customWidth="1"/></cols><sheetData>'+rows.join('')+'</sheetData><autoFilter ref="A1:B'+end+'"/><hyperlinks>'+links.join('')+'</hyperlinks><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+}
+function sidrMissingXml(entries,st){
+  const head=['الموقع','Product code','Product description','Description','الكمية المطلوبة','الكمية المستلمة','كمية النقص'];
+  const rows=['<row r="1" ht="25.5" customHeight="1">'+head.map((v,i)=>sidrCellS(sidrCol(i)+'1',v,st.missingHeader)).join('')+'</row>'];
+  let n=2;
+  entries.forEach(e=>(e.rows||[]).forEach(x=>{
+    const q=Number(x.requested)||0,got=Number(x.received)||0,ss=sidrStatusFor(q,got);
+    if(ss.status!=='ناقص')return;
+    const vals=[e.site,x.productCode||'',x.productDescription||'',x.description||'',q,got,ss.shortage];
+    rows.push('<row r="'+n+'">'+vals.map((v,i)=>i>=4?sidrCellN(sidrCol(i)+n,v,st.body):sidrCellS(sidrCol(i)+n,v,st.body)).join('')+'</row>');n++;
+  }));
+  const end=Math.max(1,n-1),widths=[9.42578125,21.140625,20.85546875,55.7109375,12.85546875,13.28515625,10.42578125];
+  const cols=widths.map((v,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+v+'" customWidth="1"/>').join('');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><tabColor rgb="FF2F75B5"/></sheetPr><dimension ref="A1:G'+end+'"/><sheetViews><sheetView showGridLines="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'+cols+'</cols><sheetData>'+rows.join('')+'</sheetData><autoFilter ref="A1:G'+end+'"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+}
+function sidrAppendDeliveredSheets(bytes,entries){
+  const z=fflate.unzipSync(bytes);
+  if(!z['xl/workbook.xml']||!z['xl/_rels/workbook.xml.rels']||!z['[Content_Types].xml']||!z['xl/styles.xml'])throw new Error('ملف Excel غير مكتمل.');
+  const info=sidrGetSheetMap(z);
+  if(info.map.has('الفهرس')||info.map.has('Missing materials'))throw new Error('الملف يحتوي مسبقاً على الفهرس أو Missing materials.');
+  entries.forEach(e=>{if(!info.map.has(e.sheetName))throw new Error('لم يتم العثور على ورقة الموقع '+e.sheetName+'.');});
+  const colors=Array.from(new Set(entries.map(e=>(info.map.get(e.sheetName)||{}).color||'FF92D050')));
+  const st=sidrMakeOutputStyles(z,colors),nums=Object.keys(z).map(k=>{const m=k.match(/^xl\/worksheets\/sheet(\d+)\.xml$/);return m?Number(m[1]):0;});
+  const next=Math.max(0,...nums)+1,sheets=info.wb.match(/<sheet\b[^>]*\/>/g)||[];
+  const maxId=Math.max(0,...sheets.map(t=>Number(sidrXmlAttr(t,'sheetId'))||0));
+  const relNums=(info.rels.match(/\bId="rId(\d+)"/g)||[]).map(t=>Number(t.match(/rId(\d+)/)[1]));
+  const maxRel=Math.max(0,...relNums),r1=maxRel+1,r2=maxRel+2;
+  z['xl/worksheets/sheet'+next+'.xml']=fflate.strToU8(sidrIndexXml(entries,info.map,st));
+  z['xl/worksheets/sheet'+(next+1)+'.xml']=fflate.strToU8(sidrMissingXml(entries,st));
+  let wb=info.wb;
+  wb=wb.replace(/<sheets\b([^>]*)>([\s\S]*?)<\/sheets>/,(m,a,inner)=>'<sheets'+a+'><sheet name="الفهرس" sheetId="'+(maxId+1)+'" r:id="rId'+r1+'"/><sheet name="Missing materials" sheetId="'+(maxId+2)+'" r:id="rId'+r2+'"/>'+inner+'</sheets>');
+  wb=wb.replace(/<workbookView\b([^>]*)\/>/,(m,a)=>'<workbookView'+a.replace(/\s+activeTab="[^"]*"/,'').replace(/\s+firstSheet="[^"]*"/,'')+' activeTab="0" firstSheet="0"/>');
+  z['xl/workbook.xml']=fflate.strToU8(wb);
+  z['xl/_rels/workbook.xml.rels']=fflate.strToU8(info.rels.replace('</Relationships>','<Relationship Id="rId'+r1+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+next+'.xml"/><Relationship Id="rId'+r2+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(next+1)+'.xml"/></Relationships>'));
+  let ct=fflate.strFromU8(z['[Content_Types].xml']);
+  ct=ct.replace('</Types>','<Override PartName="/xl/worksheets/sheet'+next+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet'+(next+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+  z['[Content_Types].xml']=fflate.strToU8(ct);
+  return fflate.zipSync(z);
+}
+async function sidrGenerateDeliveredStatusDownloads(){
+  const result={downloaded:0,failed:[]},files=SIDR_UPLOAD_FILES||[];
+  for(let i=0;i<files.length;i++){
+    const file=files[i],entries=SIDR_BATCH.filter(e=>e.fileIndex===i);
+    if(!entries.length)continue;
+    if(entries.some(e=>e.error||e.needsReview||e.skip||e.action==='conflict'||!trim(e.site))){result.failed.push({file:file.name,reason:'يوجد شيت يحتاج مراجعة أو تم تجاهله أو به تعارض.'});continue;}
+    try{
+      const bytes=new Uint8Array(await file.arrayBuffer()),out=sidrAppendDeliveredSheets(bytes,entries);
+      downloadBlobAs(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),file.name);
+      result.downloaded++;
+    }catch(e){result.failed.push({file:file.name,reason:e.message||'تعذّر إنشاء التقرير.'});}
+  }
+  return result;
+}
+
 /* ---- 1) رفع ومعالجة الملفات ---- */
 function renderSidrUploadView(el){
   el.innerHTML = `
@@ -6610,24 +6737,26 @@ function renderSidrUploadView(el){
       <div class="desc" style="margin-bottom:6px;">لاستبدال الملفات قبل المعالجة أعد الاختيار من الخانة أعلاه ثم اضغط «فحص الملفات».</div>` : '<div class="desc" style="margin-bottom:6px;">لم يُرفع أي ملف بعد.</div>';
   };
   renderFileList();
-  document.getElementById('sidrFile').addEventListener('change', ()=>{ SIDR_BATCH = []; const pa = document.getElementById('sidrPreviewArea'); if(pa) pa.innerHTML=''; renderFileList(); });
+  document.getElementById('sidrFile').addEventListener('change', ()=>{ SIDR_BATCH = []; SIDR_UPLOAD_FILES = []; const pa = document.getElementById('sidrPreviewArea'); if(pa) pa.innerHTML=''; renderFileList(); });
   document.getElementById('btnSidrParse').addEventListener('click', async ()=>{
     const inp = document.getElementById('sidrFile');
     if(!inp.files.length){ showMsg('sidrMsg','warn','اختر ملفاً واحداً أو أكثر أولاً.'); return; }
     setBusy('btnSidrParse', true, 'جارِ الفحص…');
     SIDR_BATCH = [];
+    SIDR_UPLOAD_FILES = Array.from(inp.files||[]);
     let sheetsOk=0, sheetsErr=0;
     const statusByFile = {};
-    for(const file of inp.files){
+    for(let fileIndex=0; fileIndex<inp.files.length; fileIndex++){
+      const file=inp.files[fileIndex];
       try{
         const res = await sidrParseWorkbookFile(file);
         statusByFile[file.name] = {sheets: res.sheets.length};
         res.sheets.forEach(s=>{
-          SIDR_BATCH.push({fileName: res.fileName, sheetName: s.sheetName, site: s.site, rows: s.rows||[], detection: s.detection, needsReview: !!s.needsReview, error: s.error||null, manuallyReviewed:false, skip:false});
+          SIDR_BATCH.push({fileName: res.fileName, fileIndex, sheetName: s.sheetName, site: s.site, rows: s.rows||[], detection: s.detection, needsReview: !!s.needsReview, error: s.error||null, manuallyReviewed:false, skip:false});
           if(s.error) sheetsErr++; else sheetsOk++;
         });
       }catch(e){
-        SIDR_BATCH.push({fileName:file.name, sheetName:'-', site:'-', rows:[], detection:null, needsReview:false, error:'تعذّرت قراءة الملف: '+e.message, manuallyReviewed:false, skip:false});
+        SIDR_BATCH.push({fileName:file.name, fileIndex, sheetName:'-', site:'-', rows:[], detection:null, needsReview:false, error:'تعذّرت قراءة الملف: '+e.message, manuallyReviewed:false, skip:false});
         statusByFile[file.name] = {err:'تعذّرت القراءة'};
         sheetsErr++;
       }
@@ -6662,6 +6791,7 @@ function sidrBatchReviewStats(){
     review: SIDR_BATCH.filter(e=>!e.skip && !e.error && e.needsReview).length,
     err: SIDR_BATCH.filter(e=>e.error).length,
     skipped: SIDR_BATCH.filter(e=>e.skip).length,
+    exportable: SIDR_BATCH.length>0 && SIDR_BATCH.every(e=>!e.error && !e.needsReview && !e.skip && e.action!=='conflict' && trim(e.site)),
   };
 }
 function sidrOpenReviewModal(){
@@ -6695,7 +6825,7 @@ function sidrOpenReviewModal(){
       </table></div>
       <div id="sidrModalMsg"></div>
       <div class="btnrow" style="margin-top:12px;">
-        <button type="button" class="primary" id="btnSidrModalConfirm" ${stt.importable.length?'':'disabled'}>✅ تأكيد المعالجة (${stt.importable.length})</button>
+        <button type="button" class="primary" id="btnSidrModalConfirm" ${stt.importable.length||stt.exportable?'':'disabled'}>${stt.importable.length?`✅ تأكيد المعالجة (${stt.importable.length})`:'📥 إنشاء التقرير وتنزيله'}</button>
         <button type="button" class="secondary" id="btnSidrModalDetails">🛠️ مراجعة التفاصيل</button>
         <button type="button" class="danger" id="btnSidrModalCancel">إلغاء</button>
       </div>
@@ -6713,14 +6843,17 @@ function sidrOpenReviewModal(){
       ['btnSidrModalConfirm','btnSidrModalDetails','btnSidrModalCancel'].forEach(id=>{ const b = document.getElementById(id); if(b) b.disabled = true; });
       cb.textContent = '⏳ جارِ المعالجة…';
       let res;
-      try{ res = await sidrCommitBatch(); }catch(e){ res = {ok:false, msg:'خطأ غير متوقع: '+e.message}; }
+      try{ res = stt.importable.length ? await sidrCommitBatch() : {ok:true, importedCount:0, records:0, skippedDup:stt.dup, notImported:[], savedRemote:true}; }
+      catch(e){ res = {ok:false, msg:'خطأ غير متوقع: '+e.message}; }
       if(!res || !res.ok){
         ['btnSidrModalConfirm','btnSidrModalDetails','btnSidrModalCancel'].forEach(id=>{ const b = document.getElementById(id); if(b) b.disabled = false; });
-        cb.textContent = `✅ تأكيد المعالجة (${stt.importable.length})`;
+        cb.textContent = stt.importable.length ? `✅ تأكيد المعالجة (${stt.importable.length})` : '📥 إنشاء التقرير وتنزيله';
         showMsg('sidrModalMsg','bad', (res && res.msg) || 'تعذّر إكمال المعالجة — لم يُحفظ أي شيء.'); return;
       }
+      let exportResult={downloaded:0,failed:[]};
+      try{ exportResult=await sidrGenerateDeliveredStatusDownloads(); }catch(e){ exportResult.failed.push({file:'',reason:e.message||'تعذّر إنشاء التقرير.'}); }
       body.innerHTML = `
-        <div class="msg ${res.savedRemote?'ok':'warn'}"><b>${res.savedRemote?'اكتملت المعالجة بنجاح.':'اكتملت المعالجة محلياً فقط.'}</b>
+        <div class="msg ${res.savedRemote?'ok':'warn'}"><b>${res.importedCount ? (res.savedRemote?'اكتملت المعالجة بنجاح.':'اكتملت المعالجة محلياً فقط.') : 'لم تكن هناك حاجة لإعادة استيراد المواقع؛ تم تجهيز التقرير.'}</b>
           ${res.savedRemote?'':' لم يُؤكَّد الحفظ على قاعدة البيانات المشتركة — البيانات محفوظة في هذا المتصفح وستُزامَن عند عودة الاتصال، فلا تُغلق الصفحة قبل ذلك.'}</div>
         <div class="kpi-grid">
           <div class="kpi"><div class="num">${res.importedCount}</div><div class="lbl">موقع تمت معالجته</div></div>
@@ -6728,6 +6861,8 @@ function sidrOpenReviewModal(){
           <div class="kpi ${res.skippedDup?'warn':''}"><div class="num">${res.skippedDup}</div><div class="lbl">مكرر تم تجاهله</div></div>
           <div class="kpi ${res.notImported.length?'bad':''}"><div class="num">${res.notImported.length}</div><div class="lbl">لم يُعالَج / أخطاء</div></div>
         </div>
+        ${exportResult.downloaded?`<div class="msg ok">تم إنشاء وتنزيل ${exportResult.downloaded} ملف Delivered Materials Status تلقائياً، بنفس أسماء الملفات الأصلية.</div>`:''}
+        ${exportResult.failed.length?`<div class="msg warn"><b>تعذّر إنشاء بعض التقارير:</b><br>${exportResult.failed.map(x=>`${esc(x.file)}: ${esc(x.reason)}`).join('<br>')}</div>`:''}
         ${res.notImported.length?`<div class="tablewrap"><table class="data"><thead><tr><th>الملف</th><th>الشيت</th><th>السبب</th></tr></thead><tbody>${res.notImported.map(n=>`<tr><td>${esc(n.file)}</td><td>${esc(n.sheet)}</td><td>${esc(n.reason)}</td></tr>`).join('')}</tbody></table></div>`:''}
         <div class="btnrow" style="margin-top:12px;"><button type="button" class="primary" id="btnSidrResultClose">عرض النواقص</button></div>`;
       document.getElementById('btnSidrResultClose').addEventListener('click', ()=>{ closeModal(); SIDR_VIEW = 'summary'; sidrRefreshPage('summary'); });
