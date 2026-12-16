@@ -1243,6 +1243,22 @@ async function storageSet(key, value){
   return ok;
 }
 
+function loadLocalStateCache(){
+  let found = 0;
+  try{
+    Object.keys(STORE_KEYS).forEach(k=>{
+      try{
+        const raw = localStorage.getItem(STORE_KEYS[k]);
+        if(raw){
+          STATE[k] = JSON.parse(raw);
+          found++;
+        }
+      }catch(e){ /* تجاهل المفتاح المحلي التالف واترك تحميل الخادم يصححه */ }
+    });
+  }catch(e){ /* التخزين المحلي غير متاح — نكمل بالتحميل المعتاد */ }
+  return found > 0;
+}
+
 async function loadAllState(){
   if(SUPABASE_ENABLED){
     try{
@@ -12356,6 +12372,19 @@ async function boot(){
   CURRENT_ROLE = roleResult.role;
   CURRENT_SECTIONS = roleResult.sections === undefined ? null : roleResult.sections;
   PERM_ACTIVE_TAB = null;
+
+  // اعرض آخر نسخة محلية محفوظة فوراً، ثم حدّثها من Supabase بالخلفية.
+  // هذا يمنع شاشة البداية من الانتظار حتى يكتمل تنزيل كل بيانات المستودع.
+  const hasStartupCache = loadLocalStateCache();
+  if(hasStartupCache){
+    ACTIVE_TAB = Object.keys(STATE.stock).length ? 'stock' : 'setup';
+    if(CURRENT_ROLE==='admin'){
+      APP_MODE = 'admin';
+      ACTIVE_TAB = adminLastTabLoad() || ACTIVE_TAB;
+    } else APP_MODE = 'viewer';
+    renderApp();
+  }
+
   await loadAllState();
   await applySeedDataIfPresent();
   if(CURRENT_ROLE==='admin' && migrateReceiptNumbers()) await saveState(['processedFiles','meta']);
