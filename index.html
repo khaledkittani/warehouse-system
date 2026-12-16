@@ -12375,7 +12375,11 @@ async function boot(){
 
   // اعرض آخر نسخة محلية محفوظة فوراً، ثم حدّثها من Supabase بالخلفية.
   // هذا يمنع شاشة البداية من الانتظار حتى يكتمل تنزيل كل بيانات المستودع.
-  const hasStartupCache = loadLocalStateCache();
+  // Safari على iPhone قد يتعطل عند قراءة وتحليل نسخة محلية كبيرة بشكل متزامن؛
+  // نُبقي مسار التحميل الأصلي على أجهزة Apple المحمولة، ونستخدم العرض الفوري من Cache على Android.
+  const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const hasStartupCache = !isAppleMobile && loadLocalStateCache();
   if(hasStartupCache){
     ACTIVE_TAB = Object.keys(STATE.stock).length ? 'stock' : 'setup';
     if(CURRENT_ROLE==='admin'){
