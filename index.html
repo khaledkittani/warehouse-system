@@ -6724,8 +6724,27 @@ function renderSidrUploadView(el){
       <div class="btnrow"><button class="primary" id="btnSidrParse">فحص الملفات وتحضير المعاينة</button></div>
       <div class="desc" style="margin-top:8px;">${sidrLastImportLine()}</div>
     </div>
+    <div class="panel" id="sidrMatrixPanel">
+      <h2>جدول استلام المواد للمواقع</h2>
+      <div class="desc">ألصق أسماء المواقع، كل موقع في سطر مستقل، ثم اختر المواد الأربع. سيُقرأ رقم الكمية المستلمة من SID المحفوظ لكل موقع.</div>
+      <label class="flabel" for="sidrMatrixSites">أسماء المواقع</label>
+      <textarea id="sidrMatrixSites" rows="5" placeholder="WBR294&#10;WBR295&#10;WBR296" style="width:100%;max-width:620px;direction:ltr;text-align:left;"></textarea>
+      <div class="grid-2" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;">
+        <div><label class="flabel" for="sidrMatrixMat0">المادة 1</label><select id="sidrMatrixMat0" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat1">المادة 2</label><select id="sidrMatrixMat1" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat2">المادة 3</label><select id="sidrMatrixMat2" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat3">المادة 4</label><select id="sidrMatrixMat3" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
+      </div>
+      <div class="btnrow" style="margin-top:12px;">
+        <button type="button" class="primary" id="btnSidrMatrixBuild">إنشاء الجدول</button>
+        <button type="button" class="secondary" id="btnSidrMatrixPrint" disabled>🖨️ طباعة</button>
+      </div>
+      <div id="sidrMatrixMsg"></div>
+      <div id="sidrMatrixResult" style="margin-top:12px;"></div>
+    </div>
     <div id="sidrPreviewArea"></div>
   `;
+  sidrMatrixInit();
   /* قائمة الملفات المختارة وحالة كل ملف (يمكن استبدالها بإعادة الاختيار قبل بدء المعالجة) */
   const renderFileList = (statusByFile)=>{
     const inp = document.getElementById('sidrFile'), box = document.getElementById('sidrFileList'); if(!inp || !box) return;
@@ -6769,6 +6788,81 @@ function renderSidrUploadView(el){
     sidrOpenReviewModal();   // نافذة مراجعة قبل المعالجة: تأكيد أو إلغاء (لا يُحفظ أي شيء قبل التأكيد)
   });
   if(SIDR_BATCH.length) renderSidrBatchPreview();
+}
+/* ===== جدول كميات استلام المواد لأسماء مواقع متعددة — قراءة فقط من SID المستورد ===== */
+function sidrMatrixMaterialOptions(){
+  const map = new Map();
+  (STATE.sidReview.imports||[]).forEach(imp=>(imp.rows||[]).forEach(r=>{
+    const label = trim(r.productDescription || r.description || r.productCode);
+    const key = label.toLowerCase();
+    if(label && !map.has(key)) map.set(key,label);
+  }));
+  return Array.from(map.entries()).sort((a,b)=>a[1].localeCompare(b[1]));
+}
+function sidrMatrixInit(){
+  const panel = document.getElementById('sidrMatrixPanel');
+  if(!panel) return;
+  const options = sidrMatrixMaterialOptions();
+  for(let i=0;i<4;i++){
+    const sel = document.getElementById('sidrMatrixMat'+i);
+    if(!sel) continue;
+    const previous = sel.value;
+    sel.innerHTML = '<option value="">— اختر المادة —</option>' + options.map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');
+    if(options.some(x=>x[0]===previous)) sel.value=previous;
+  }
+  const build = document.getElementById('btnSidrMatrixBuild');
+  const print = document.getElementById('btnSidrMatrixPrint');
+  if(build) build.onclick = sidrMatrixBuild;
+  if(print) print.onclick = ()=>{ if(document.getElementById('sidrMatrixPrintArea')) window.print(); };
+}
+function sidrMatrixBuild(){
+  const msg = document.getElementById('sidrMatrixMsg');
+  const siteText = document.getElementById('sidrMatrixSites');
+  const materials = [0,1,2,3].map(i=>document.getElementById('sidrMatrixMat'+i)?.value||'');
+  if(!siteText || !trim(siteText.value)){ showMsg('sidrMatrixMsg','warn','أدخل أسماء المواقع أولاً.'); return; }
+  if(materials.some(x=>!x)){ showMsg('sidrMatrixMsg','warn','اختر المواد الأربع قبل إنشاء الجدول.'); return; }
+  const sites = Array.from(new Set(siteText.value.split(/\\r?\\n/).map(x=>trim(x)).filter(Boolean)));
+  if(!sites.length){ showMsg('sidrMatrixMsg','warn','لم يتم العثور على أسماء مواقع صحيحة.'); return; }
+  const imports = STATE.sidReview.imports||[];
+  const rowsHtml = sites.map(site=>{
+    const imp = imports.find(x=>trim(x.site).toLowerCase()===site.toLowerCase());
+    const vals = materials.map(key=>{
+      if(!imp) return 0;
+      return (imp.rows||[]).reduce((sum,r)=>{
+        const label=trim(r.productDescription || r.description || r.productCode).toLowerCase();
+        return sum + (label===key ? (Number(r.received)||0) : 0);
+      },0);
+    });
+    return '<tr><td class="sidr-matrix-site">'+esc(site)+'</td>'+vals.map(v=>'<td class="sidr-matrix-num">'+String(v)+'</td>').join('')+'</tr>';
+  }).join('');
+  const labels = materials.map(key=>sidrMatrixMaterialOptions().find(x=>x[0]===key)?.[1]||key);
+  const area = document.getElementById('sidrMatrixResult');
+  area.innerHTML = `<div id="sidrMatrixPrintArea" dir="rtl">
+    <h2 class="sidr-matrix-title">جدول استلام المواد للمواقع</h2>
+    <table class="sidr-matrix-table"><thead><tr><th>اسم الموقع</th>${labels.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>
+  </div>
+  <style>
+    #sidrMatrixPrintArea{background:#fff;color:#111;padding:12px;font-family:'Cairo',Arial,sans-serif}
+    .sidr-matrix-title{text-align:center;margin:0 0 14px;font-size:19px}
+    .sidr-matrix-table{width:100%;border-collapse:collapse;table-layout:fixed}
+    .sidr-matrix-table th,.sidr-matrix-table td{border:1px solid #333;padding:8px 5px;text-align:center;overflow-wrap:anywhere}
+    .sidr-matrix-table th{background:#e9eeee;font-weight:800}
+    .sidr-matrix-table td{font-size:15px}
+    .sidr-matrix-table .sidr-matrix-site{font-weight:700;direction:ltr}
+    .sidr-matrix-table .sidr-matrix-num{font-family:'IBM Plex Mono',monospace;font-weight:700}
+    @media print{
+      @page{size:A4 landscape;margin:10mm}
+      body *{visibility:hidden!important}
+      #sidrMatrixPrintArea,#sidrMatrixPrintArea *{visibility:visible!important}
+      #sidrMatrixPrintArea{position:absolute!important;inset:0 auto auto 0!important;width:100%!important;padding:0!important;background:#fff!important}
+      #sidrMatrixPrintArea .sidr-matrix-table thead{display:table-header-group}
+      #sidrMatrixPrintArea tr{break-inside:avoid;page-break-inside:avoid}
+      #sidrMatrixPrintArea .sidr-matrix-table th{background:#e9eeee!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    }
+  </style>`;
+  const print = document.getElementById('btnSidrMatrixPrint');
+  if(print) print.disabled=false;
+  if(msg) msg.innerHTML = `<div class="msg ok">تم إنشاء الجدول لـ ${sites.length} موقعاً. الكميات المعروضة هي المستلم فقط.</div>`;
 }
 function sidrLastImportLine(){
   const imps = STATE.sidReview.imports; if(!imps.length) return 'لا توجد استيرادات سابقة.';
