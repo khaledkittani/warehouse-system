@@ -6821,35 +6821,38 @@ function sidrMatrixBuild(){
   const materials = [0,1,2,3].map(i=>document.getElementById('sidrMatrixMat'+i)?.value||'');
   if(!siteText || !trim(siteText.value)){ showMsg('sidrMatrixMsg','warn','أدخل أسماء المواقع أولاً.'); return; }
   if(materials.some(x=>!x)){ showMsg('sidrMatrixMsg','warn','اختر المواد الأربع قبل إنشاء الجدول.'); return; }
-  const sites = Array.from(new Set(siteText.value.split(/\\r?\\n/).map(x=>trim(x)).filter(Boolean)));
+  // يقبل أسماء المواقع المفصولة بأسطر أو بفواصل أو Tab، مع إزالة التكرار.
+  const sites = Array.from(new Set(siteText.value.split(/[\\r\\n,;\\t]+/).map(x=>trim(x)).filter(Boolean)));
   if(!sites.length){ showMsg('sidrMatrixMsg','warn','لم يتم العثور على أسماء مواقع صحيحة.'); return; }
   const imports = STATE.sidReview.imports||[];
-  const rowsHtml = sites.map(site=>{
-    const imp = imports.find(x=>trim(x.site).toLowerCase()===site.toLowerCase());
-    const vals = materials.map(key=>{
+  const normalize = v=>trim(v).replace(/\\s+/g,' ').toLowerCase();
+  const siteImports = sites.map(site=>imports.find(x=>normalize(x.site)===normalize(site)));
+  const labels = materials.map(key=>sidrMatrixMaterialOptions().find(x=>x[0]===key)?.[1]||key);
+  // شكل الجدول: المادة في العمود الأول، وكل موقع في عمود مستقل.
+  const rowsHtml = materials.map((key,i)=>{
+    const vals = siteImports.map(imp=>{
       if(!imp) return 0;
       return (imp.rows||[]).reduce((sum,r)=>{
-        const label=trim(r.description).toLowerCase();
-        return sum + (label===key ? (Number(r.received)||0) : 0);
+        const label=normalize(r.description);
+        return sum + (label===normalize(key) ? (Number(r.received)||0) : 0);
       },0);
     });
-    return '<tr><td class="sidr-matrix-site">'+esc(site)+'</td>'+vals.map(v=>'<td class="sidr-matrix-num">'+String(v)+'</td>').join('')+'</tr>';
+    return '<tr><td class="sidr-matrix-material">'+esc(labels[i])+'</td>'+vals.map(v=>'<td class="sidr-matrix-num">'+String(v)+'</td>').join('')+'</tr>';
   }).join('');
-  const labels = materials.map(key=>sidrMatrixMaterialOptions().find(x=>x[0]===key)?.[1]||key);
   const area = document.getElementById('sidrMatrixResult');
   area.innerHTML = `<div id="sidrMatrixPrintArea" dir="rtl">
     <h2 class="sidr-matrix-title">جدول استلام المواد للمواقع</h2>
-    <table class="sidr-matrix-table"><thead><tr><th>اسم الموقع</th>${labels.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>
+    <table class="sidr-matrix-table"><thead><tr><th>اسم المادة (Description)</th>${sites.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>
   </div>
   <style>
     #sidrMatrixPrintArea{background:#fff;color:#111;padding:12px;font-family:'Cairo',Arial,sans-serif}
     .sidr-matrix-title{text-align:center;margin:0 0 14px;font-size:19px}
-    .sidr-matrix-table{width:100%;border-collapse:collapse;table-layout:fixed}
+    .sidr-matrix-table{width:100%;border-collapse:collapse;table-layout:auto}
     .sidr-matrix-table th,.sidr-matrix-table td{border:1px solid #333;padding:8px 5px;text-align:center;overflow-wrap:anywhere}
     .sidr-matrix-table th{background:#e9eeee;font-weight:800}
     .sidr-matrix-table td{font-size:15px}
-    .sidr-matrix-table .sidr-matrix-site{font-weight:700;direction:ltr}
-    .sidr-matrix-table .sidr-matrix-num{font-family:'IBM Plex Mono',monospace;font-weight:700}
+    .sidr-matrix-table .sidr-matrix-material{font-weight:700;text-align:right;min-width:180px}
+    .sidr-matrix-table .sidr-matrix-num{font-family:'IBM Plex Mono',monospace;font-weight:700;min-width:65px}
     @media print{
       @page{size:A4 landscape;margin:10mm}
       body *{visibility:hidden!important}
@@ -6862,7 +6865,8 @@ function sidrMatrixBuild(){
   </style>`;
   const print = document.getElementById('btnSidrMatrixPrint');
   if(print) print.disabled=false;
-  if(msg) msg.innerHTML = `<div class="msg ok">تم إنشاء الجدول لـ ${sites.length} موقعاً. الكميات المعروضة هي المستلم فقط.</div>`;
+  const missing = sites.filter((site,i)=>!siteImports[i]);
+  if(msg) msg.innerHTML = `<div class="msg ${missing.length?'warn':'ok'}">تم إنشاء الجدول لـ ${sites.length} موقعاً. ${missing.length?`لم يتم العثور على SID للمواقع: ${missing.map(esc).join('، ')}.`:'تم العثور على SID لجميع المواقع.'} الكميات من عمود Description، والجدول يعرض المستلم فقط.</div>`;
 }
 function sidrLastImportLine(){
   const imps = STATE.sidReview.imports; if(!imps.length) return 'لا توجد استيرادات سابقة.';
