@@ -6730,11 +6730,13 @@ function renderSidrUploadView(el){
       <label class="flabel" for="sidrMatrixSites">أسماء المواقع</label>
       <textarea id="sidrMatrixSites" rows="5" placeholder="WBR294&#10;WBR295&#10;WBR296" style="width:100%;max-width:620px;direction:ltr;text-align:left;"></textarea>
       <div class="grid-2" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;">
-        <div><label class="flabel" for="sidrMatrixMat0">المادة 1</label><select id="sidrMatrixMat0" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
-        <div><label class="flabel" for="sidrMatrixMat1">المادة 2</label><select id="sidrMatrixMat1" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
-        <div><label class="flabel" for="sidrMatrixMat2">المادة 3</label><select id="sidrMatrixMat2" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
-        <div><label class="flabel" for="sidrMatrixMat3">المادة 4</label><select id="sidrMatrixMat3" class="input" style="width:100%;"><option value="">— اختر المادة —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat0">الانتينا - النوع الأول</label><select id="sidrMatrixMat0" class="input" style="width:100%;"><option value="">— اختر النوع الأول —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat1">الانتينا - النوع الثاني</label><select id="sidrMatrixMat1" class="input" style="width:100%;"><option value="">— اختر النوع الثاني —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat2">البطاريات</label><select id="sidrMatrixMat2" class="input" style="width:100%;"><option value="">— اختر البطاريات —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat3">كبينة 6150</label><select id="sidrMatrixMat3" class="input" style="width:100%;"><option value="">— اختر كبينة 6150 —</option></select></div>
+        <div><label class="flabel" for="sidrMatrixMat4">كبينة 158</label><select id="sidrMatrixMat4" class="input" style="width:100%;"><option value="">— اختر كبينة 158 —</option></select></div>
       </div>
+      <div class="desc" style="margin-top:6px;">يمكن البحث في قائمة المواد بالكتابة من لوحة المفاتيح، ويتم اعتماد نوع الانتينا الذي كميته أكبر من صفر.</div>
       <div class="btnrow" style="margin-top:12px;">
         <button type="button" class="primary" id="btnSidrMatrixBuild">إنشاء الجدول</button>
         <button type="button" class="secondary" id="btnSidrMatrixPrint" disabled>🖨️ طباعة</button>
@@ -6800,73 +6802,49 @@ function sidrMatrixMaterialOptions(){
   return Array.from(map.entries()).sort((a,b)=>a[1].localeCompare(b[1]));
 }
 function sidrMatrixInit(){
-  const panel = document.getElementById('sidrMatrixPanel');
-  if(!panel) return;
-  const options = sidrMatrixMaterialOptions();
-  for(let i=0;i<4;i++){
-    const sel = document.getElementById('sidrMatrixMat'+i);
-    if(!sel) continue;
-    const previous = sel.value;
-    sel.innerHTML = '<option value="">— اختر المادة —</option>' + options.map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');
-    if(options.some(x=>x[0]===previous)) sel.value=previous;
+  const panel=document.getElementById('sidrMatrixPanel'); if(!panel)return;
+  const options=sidrMatrixMaterialOptions();
+  let saved=[]; try{saved=JSON.parse(localStorage.getItem('sidrMatrixMaterials')||'[]');}catch(e){}
+  const prompts=['— اختر النوع الأول —','— اختر النوع الثاني —','— اختر البطاريات —','— اختر كبينة 6150 —','— اختر كبينة 158 —'];
+  for(let i=0;i<5;i++){
+    const sel=document.getElementById('sidrMatrixMat'+i); if(!sel)continue;
+    const previous=sel.value||saved[i]||'';
+    sel.innerHTML='<option value="">'+prompts[i]+'</option>'+options.map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('');
+    if(options.some(x=>x[0]===previous))sel.value=previous;
+    sel.addEventListener('change',()=>{
+      const vals=[0,1,2,3,4].map(n=>document.getElementById('sidrMatrixMat'+n)?.value||'');
+      try{localStorage.setItem('sidrMatrixMaterials',JSON.stringify(vals));}catch(e){}
+    });
   }
-  const build = document.getElementById('btnSidrMatrixBuild');
-  const print = document.getElementById('btnSidrMatrixPrint');
-  if(build) build.onclick = sidrMatrixBuild;
-  if(print) print.onclick = ()=>{ if(document.getElementById('sidrMatrixPrintArea')) window.print(); };
+  const build=document.getElementById('btnSidrMatrixBuild'),print=document.getElementById('btnSidrMatrixPrint');
+  if(build)build.onclick=sidrMatrixBuild;
+  if(print)print.onclick=()=>{if(document.getElementById('sidrMatrixPrintArea'))window.print();};
 }
 function sidrMatrixBuild(){
-  const msg = document.getElementById('sidrMatrixMsg');
-  const siteText = document.getElementById('sidrMatrixSites');
-  const materials = [0,1,2,3].map(i=>document.getElementById('sidrMatrixMat'+i)?.value||'');
-  if(!siteText || !trim(siteText.value)){ showMsg('sidrMatrixMsg','warn','أدخل أسماء المواقع أولاً.'); return; }
-  if(materials.some(x=>!x)){ showMsg('sidrMatrixMsg','warn','اختر المواد الأربع قبل إنشاء الجدول.'); return; }
-  // يقبل أسماء المواقع المفصولة بأسطر أو بفواصل أو Tab، مع إزالة التكرار.
-  const sites = Array.from(new Set(siteText.value.split(/[\\r\\n,;\\t]+/).map(x=>trim(x)).filter(Boolean)));
-  if(!sites.length){ showMsg('sidrMatrixMsg','warn','لم يتم العثور على أسماء مواقع صحيحة.'); return; }
-  const imports = STATE.sidReview.imports||[];
-  const normalize = v=>trim(v).replace(/\\s+/g,' ').toLowerCase();
-  const siteImports = sites.map(site=>imports.find(x=>normalize(x.site)===normalize(site)));
-  const labels = materials.map(key=>sidrMatrixMaterialOptions().find(x=>x[0]===key)?.[1]||key);
-  // شكل الجدول: المادة في العمود الأول، وكل موقع في عمود مستقل.
-  const rowsHtml = materials.map((key,i)=>{
-    const vals = siteImports.map(imp=>{
-      if(!imp) return 0;
-      return (imp.rows||[]).reduce((sum,r)=>{
-        const label=normalize(r.description);
-        return sum + (label===normalize(key) ? (Number(r.received)||0) : 0);
-      },0);
-    });
-    return '<tr><td class="sidr-matrix-material">'+esc(labels[i])+'</td>'+vals.map(v=>'<td class="sidr-matrix-num">'+String(v)+'</td>').join('')+'</tr>';
-  }).join('');
-  const area = document.getElementById('sidrMatrixResult');
-  area.innerHTML = `<div id="sidrMatrixPrintArea" dir="rtl">
-    <h2 class="sidr-matrix-title">جدول استلام المواد للمواقع</h2>
-    <table class="sidr-matrix-table"><thead><tr><th>اسم المادة (Description)</th>${sites.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>
-  </div>
-  <style>
-    #sidrMatrixPrintArea{background:#fff;color:#111;padding:12px;font-family:'Cairo',Arial,sans-serif}
-    .sidr-matrix-title{text-align:center;margin:0 0 14px;font-size:19px}
-    .sidr-matrix-table{width:100%;border-collapse:collapse;table-layout:auto}
-    .sidr-matrix-table th,.sidr-matrix-table td{border:1px solid #333;padding:8px 5px;text-align:center;overflow-wrap:anywhere}
-    .sidr-matrix-table th{background:#e9eeee;font-weight:800}
-    .sidr-matrix-table td{font-size:15px}
-    .sidr-matrix-table .sidr-matrix-material{font-weight:700;text-align:right;min-width:180px}
-    .sidr-matrix-table .sidr-matrix-num{font-family:'IBM Plex Mono',monospace;font-weight:700;min-width:65px}
-    @media print{
-      @page{size:A4 landscape;margin:10mm}
-      body *{visibility:hidden!important}
-      #sidrMatrixPrintArea,#sidrMatrixPrintArea *{visibility:visible!important}
-      #sidrMatrixPrintArea{position:absolute!important;inset:0 auto auto 0!important;width:100%!important;padding:0!important;background:#fff!important}
-      #sidrMatrixPrintArea .sidr-matrix-table thead{display:table-header-group}
-      #sidrMatrixPrintArea tr{break-inside:avoid;page-break-inside:avoid}
-      #sidrMatrixPrintArea .sidr-matrix-table th{background:#e9eeee!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    }
-  </style>`;
-  const print = document.getElementById('btnSidrMatrixPrint');
-  if(print) print.disabled=false;
-  const missing = sites.filter((site,i)=>!siteImports[i]);
-  if(msg) msg.innerHTML = `<div class="msg ${missing.length?'warn':'ok'}">تم إنشاء الجدول لـ ${sites.length} موقعاً. ${missing.length?`لم يتم العثور على SID للمواقع: ${missing.map(esc).join('، ')}.`:'تم العثور على SID لجميع المواقع.'} الكميات من عمود Description، والجدول يعرض المستلم فقط.</div>`;
+  const siteText=document.getElementById('sidrMatrixSites');
+  const materials=[0,1,2,3,4].map(i=>document.getElementById('sidrMatrixMat'+i)?.value||'');
+  if(!siteText||!trim(siteText.value)){showMsg('sidrMatrixMsg','warn','أدخل أسماء المواقع أولاً.');return;}
+  if(materials.some(x=>!x)){showMsg('sidrMatrixMsg','warn','اختر نوعَي الانتينات والبطاريات وكبينتي 6150 و158.');return;}
+  if(new Set(materials).size!==5){showMsg('sidrMatrixMsg','warn','لا تختَر المادة نفسها في أكثر من خانة.');return;}
+  const sites=Array.from(new Set(siteText.value.split(/[\r\n,;\t]+/).map(x=>trim(x)).filter(Boolean)));
+  const imports=STATE.sidReview.imports||[], norm=v=>trim(v).replace(/\s+/g,' ').toLowerCase();
+  const siteImports=sites.map(site=>imports.find(x=>norm(x.site)===norm(site)));
+  const opts=new Map(sidrMatrixMaterialOptions()), labels=materials.map(k=>opts.get(k)||k);
+  const headers=['اسم الموقع','الانتينات','البطاريات','كبينة 6150','كبينة 158'];
+  let conflicts=[], rows='';
+  siteImports.forEach((imp,i)=>{
+    const q=materials.map(k=>!imp?0:(imp.rows||[]).reduce((sum,r)=>sum+(norm(r.description)===norm(k)?(Number(r.received)||0):0),0));
+    let ant=0;
+    if(q[0]>0&&q[1]>0){ant='تعارض';conflicts.push(sites[i]);}
+    else if(q[0]>0)ant=q[0];else if(q[1]>0)ant=q[1];
+    rows+='<tr><td class="sidr-matrix-site">'+esc(sites[i])+'</td><td class="sidr-matrix-num">'+ant+'</td><td class="sidr-matrix-num">'+q[2]+'</td><td class="sidr-matrix-num">'+q[3]+'</td><td class="sidr-matrix-num">'+q[4]+'</td></tr>';
+  });
+  const missing=sites.filter((site,i)=>!siteImports[i]), area=document.getElementById('sidrMatrixResult');
+  area.innerHTML='<div id="sidrMatrixPrintArea" dir="rtl"><h2 class="sidr-matrix-title">جدول استلام المواد للمواقع</h2><table class="sidr-matrix-table"><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="sidr-matrix-legend">يُعتمد نوع الانتينا الذي كميته أكبر من صفر.</div></div>'+
+  '<style>#sidrMatrixPrintArea{background:#fff;color:#111;padding:12px;font-family:Cairo,Arial,sans-serif}.sidr-matrix-title{text-align:center;margin:0 0 14px;font-size:19px}.sidr-matrix-table{width:100%;border-collapse:collapse}.sidr-matrix-table th,.sidr-matrix-table td{border:1px solid #333;padding:8px 5px;text-align:center;overflow-wrap:anywhere}.sidr-matrix-table th{background:#e9eeee;font-weight:800}.sidr-matrix-site{font-weight:700;direction:ltr}.sidr-matrix-num{font-weight:700;min-width:65px}.sidr-matrix-legend{margin-top:8px;font-size:12px}@media print{@page{size:A4 landscape;margin:10mm}body *{visibility:hidden!important}#sidrMatrixPrintArea,#sidrMatrixPrintArea *{visibility:visible!important}#sidrMatrixPrintArea{position:absolute!important;inset:0 auto auto 0!important;width:100%!important;padding:0!important}#sidrMatrixPrintArea thead{display:table-header-group}#sidrMatrixPrintArea tr{break-inside:avoid;page-break-inside:avoid}}</style>';
+  const print=document.getElementById('btnSidrMatrixPrint');if(print)print.disabled=false;
+  const msg=document.getElementById('sidrMatrixMsg');
+  if(msg)msg.innerHTML='<div class="msg '+(missing.length||conflicts.length?'warn':'ok')+'">تم إنشاء الجدول لـ '+sites.length+' موقعاً. '+(missing.length?'لا يوجد SID للمواقع: '+missing.map(esc).join('، ')+'. ':'')+(conflicts.length?'تعارض: ظهر نوعا الانتينا معاً في: '+conflicts.map(esc).join('، ')+'. عُرضت كلمة تعارض بدلاً من جمع النوعين.':'تم اعتماد نوع الانتينا الذي كميته أكبر من صفر.')+'</div>';
 }
 function sidrLastImportLine(){
   const imps = STATE.sidReview.imports; if(!imps.length) return 'لا توجد استيرادات سابقة.';
