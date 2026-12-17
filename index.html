@@ -6793,7 +6793,7 @@ function renderSidrUploadView(el){
 function sidrMatrixMaterialOptions(){
   const map = new Map();
   (STATE.sidReview.imports||[]).forEach(imp=>(imp.rows||[]).forEach(r=>{
-    const label = trim(r.productDescription || r.description || r.productCode);
+    const label = trim(r.description);
     const key = label.toLowerCase();
     if(label && !map.has(key)) map.set(key,label);
   }));
@@ -6829,7 +6829,7 @@ function sidrMatrixBuild(){
     const vals = materials.map(key=>{
       if(!imp) return 0;
       return (imp.rows||[]).reduce((sum,r)=>{
-        const label=trim(r.productDescription || r.description || r.productCode).toLowerCase();
+        const label=trim(r.description).toLowerCase();
         return sum + (label===key ? (Number(r.received)||0) : 0);
       },0);
     });
