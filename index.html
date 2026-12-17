@@ -6833,11 +6833,17 @@ function sidrMatrixBuild(){
   const headers=['اسم الموقع','الانتينات','البطاريات','كبينة 6150','كبينة 158'];
   let conflicts=[], rows='';
   siteImports.forEach((imp,i)=>{
-    const q=materials.map(k=>!imp?0:(imp.rows||[]).reduce((sum,r)=>sum+(norm(r.description)===norm(k)?(Number(r.received)||0):0),0));
+    const siteRows=imp?(imp.rows||[]):[];
+    const q=materials.map(k=>siteRows.reduce((sum,r)=>sum+(norm(r.description)===norm(k)?(Number(r.received)||0):0),0));
     let ant=0;
     if(q[0]>0&&q[1]>0){ant='تعارض';conflicts.push(sites[i]);}
     else if(q[0]>0)ant=q[0];else if(q[1]>0)ant=q[1];
-    rows+='<tr><td class="sidr-matrix-site">'+esc(sites[i])+'</td><td class="sidr-matrix-num">'+ant+'</td><td class="sidr-matrix-num">'+q[2]+'</td><td class="sidr-matrix-num">'+q[3]+'</td><td class="sidr-matrix-num">'+q[4]+'</td></tr>';
+    const cabinet158Notes=Array.from(new Set(siteRows
+      .filter(r=>norm(r.description)===norm(materials[4]))
+      .map(r=>trim(r.notes||r.note||''))
+      .filter(Boolean)));
+    const cabinet158Cell=String(q[4])+(cabinet158Notes.length?' - '+cabinet158Notes.map(esc).join(' / '):'');
+    rows+='<tr><td class="sidr-matrix-site">'+esc(sites[i])+'</td><td class="sidr-matrix-num">'+ant+'</td><td class="sidr-matrix-num">'+q[2]+'</td><td class="sidr-matrix-num">'+q[3]+'</td><td class="sidr-matrix-num">'+cabinet158Cell+'</td></tr>';
   });
   const missing=sites.filter((site,i)=>!siteImports[i]), area=document.getElementById('sidrMatrixResult');
   area.innerHTML='<div id="sidrMatrixPrintArea" dir="rtl"><h2 class="sidr-matrix-title">جدول استلام المواد للمواقع</h2><table class="sidr-matrix-table"><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="sidr-matrix-legend">يُعتمد نوع الانتينا الذي كميته أكبر من صفر.</div></div>'+
