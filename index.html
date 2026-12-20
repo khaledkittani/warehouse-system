@@ -12669,6 +12669,22 @@ if ("serviceWorker" in navigator) {
     });
   });
 }
+
+/* Convert entered English letters to uppercase immediately. */
+document.addEventListener('input', function (event) {
+  var field = event.target;
+  if (!field || !field.matches) return;
+  if (!field.matches('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="tel"], input[type="url"]')) return;
+  var oldValue = field.value;
+  var upperValue = oldValue.toUpperCase();
+  if (oldValue !== upperValue) {
+    var cursor = field.selectionStart;
+    field.value = upperValue;
+    if (typeof cursor === 'number') {
+      try { field.setSelectionRange(cursor, cursor); } catch (e) {}
+    }
+  }
+}, true);
 </script>
 </body>
 </html>
