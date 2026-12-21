@@ -6706,10 +6706,10 @@ function sidrAppendDeliveredSheets(bytes,entries){
   z['[Content_Types].xml']=fflate.strToU8(ct);
   return fflate.zipSync(z);
 }
-async function sidrGenerateDeliveredStatusDownloads(){
-  const result={downloaded:0,failed:[]},files=SIDR_UPLOAD_FILES||[];
+async function sidrGenerateDeliveredStatusDownloads(batchEntries=SIDR_BATCH, uploadFiles=SIDR_UPLOAD_FILES){
+  const result={downloaded:0,failed:[]},files=uploadFiles||[],entriesBatch=batchEntries||[];
   for(let i=0;i<files.length;i++){
-    const file=files[i],entries=SIDR_BATCH.filter(e=>e.fileIndex===i);
+    const file=files[i],entries=entriesBatch.filter(e=>e.fileIndex===i);
     if(!entries.length)continue;
     if(entries.some(e=>e.error||e.needsReview||e.skip||e.action==='conflict'||!trim(e.site))){result.failed.push({file:file.name,reason:'يوجد شيت يحتاج مراجعة أو تم تجاهله أو به تعارض.'});continue;}
     try{
@@ -6936,6 +6936,9 @@ function sidrOpenReviewModal(){
       const cb = document.getElementById('btnSidrModalConfirm');
       ['btnSidrModalConfirm','btnSidrModalDetails','btnSidrModalCancel'].forEach(id=>{ const b = document.getElementById(id); if(b) b.disabled = true; });
       cb.textContent = '⏳ جارِ المعالجة…';
+      // احتفظ بنسخة من بيانات الملف قبل sidrCommitBatch لأنه يفرّغ SIDR_BATCH بعد الحفظ.
+      const exportBatch = SIDR_BATCH.map(e=>({...e, rows:(e.rows||[]).map(r=>({...r}))}));
+      const exportFiles = (SIDR_UPLOAD_FILES||[]).slice();
       let res;
       try{ res = stt.importable.length ? await sidrCommitBatch() : {ok:true, importedCount:0, records:0, skippedDup:stt.dup, notImported:[], savedRemote:true}; }
       catch(e){ res = {ok:false, msg:'خطأ غير متوقع: '+e.message}; }
@@ -6945,7 +6948,7 @@ function sidrOpenReviewModal(){
         showMsg('sidrModalMsg','bad', (res && res.msg) || 'تعذّر إكمال المعالجة — لم يُحفظ أي شيء.'); return;
       }
       let exportResult={downloaded:0,failed:[]};
-      try{ exportResult=await sidrGenerateDeliveredStatusDownloads(); }catch(e){ exportResult.failed.push({file:'',reason:e.message||'تعذّر إنشاء التقرير.'}); }
+      try{ exportResult=await sidrGenerateDeliveredStatusDownloads(exportBatch,exportFiles); }catch(e){ exportResult.failed.push({file:'',reason:e.message||'تعذّر إنشاء التقرير.'}); }
       body.innerHTML = `
         <div class="msg ${res.savedRemote?'ok':'warn'}"><b>${res.importedCount ? (res.savedRemote?'اكتملت المعالجة بنجاح.':'اكتملت المعالجة محلياً فقط.') : 'لم تكن هناك حاجة لإعادة استيراد المواقع؛ تم تجهيز التقرير.'}</b>
           ${res.savedRemote?'':' لم يُؤكَّد الحفظ على قاعدة البيانات المشتركة — البيانات محفوظة في هذا المتصفح وستُزامَن عند عودة الاتصال، فلا تُغلق الصفحة قبل ذلك.'}</div>
