@@ -1425,8 +1425,15 @@ function readFileAsArrayBuffer(file){
 }
 async function readWorkbook(file){
   const buf = await readFileAsArrayBuffer(file);
-  const xlsxLib = (typeof window !== 'undefined' && window.XLSX) ? window.XLSX : (typeof XLSX !== 'undefined' ? XLSX : null);
-  if(!xlsxLib || typeof xlsxLib.read !== 'function') throw new Error('مكتبة Excel لم يتم تحميلها بشكل صحيح. حدّث الصفحة تحديثاً كاملاً ثم أعد المحاولة.');
+  // أعد بناء واجهة SheetJS عند غياب دالة read بدلاً من الاعتماد على كائن عالمي قديم/مستبدل.
+  let xlsxLib = (typeof window !== 'undefined' && window.XLSX) ? window.XLSX : (typeof XLSX !== 'undefined' ? XLSX : null);
+  if(!xlsxLib || typeof xlsxLib.read !== 'function'){
+    if(typeof make_xlsx_lib !== 'function') throw new Error('تعذّر تهيئة قارئ Excel الداخلي (SheetJS).');
+    xlsxLib = {};
+    make_xlsx_lib(xlsxLib);
+    if(typeof xlsxLib.read !== 'function') throw new Error('فشل تهيئة قارئ Excel الداخلي: دالة القراءة غير متاحة.');
+    if(typeof window !== 'undefined') window.XLSX = xlsxLib;
+  }
   return xlsxLib.read(buf, {type:'array', cellDates:false});
 }
 function trim(v){
@@ -1447,7 +1454,8 @@ function debounce(fn, wait){
 }
 // يحوّل شيت إلى مصفوفة كائنات باستخدام أول صف كعناوين (مع تهذيب المسافات من العناوين)
 function sheetToObjects(ws){
-  const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:null, raw:true});
+  const xlsxLib = (typeof window !== 'undefined' && window.XLSX) ? window.XLSX : XLSX;
+  const rows = xlsxLib.utils.sheet_to_json(ws, {header:1, defval:null, raw:true});
   if(!rows.length) return [];
   let headerRowIdx = 0;
   const headers = rows[headerRowIdx].map(h=>trim(h));
